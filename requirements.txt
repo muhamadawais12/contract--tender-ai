@@ -1,0 +1,6 @@
+streamlit
+groq
+pdfplumber
+pandas
+openpyxl
+python-docx
