@@ -7,7 +7,6 @@ from groq import Groq
 
 MODEL = "openai/gpt-oss-120b"
 st.set_page_config(page_title="Mining Tender AI", layout="wide")
-client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 company = json.load(open("data/company.json"))
 
 @st.cache_data(show_spinner="Reading PDF...")
@@ -20,6 +19,11 @@ def ask(prompt, temp=0.0): return json.loads(client.chat.completions.create(mode
 def boq(b, nums): return pd.DataFrame([[n] + [c or "" for c in row] for n in nums for t in pdfplumber.open(io.BytesIO(b)).pages[n-1].extract_tables() for row in t if row])
 
 st.title("Mining Tender & Proposal Builder")
+st.caption("Each user needs their own free Groq API key from console.groq.com. Your key is used only in your session and is not stored.")
+api_key = st.text_input("Enter your Groq API key", type="password")
+if not api_key: st.stop()
+client = Groq(api_key=api_key)
+
 uploaded = st.file_uploader("Upload an RFP (PDF)", type="pdf")
 if not uploaded: st.stop()
 
