@@ -1,0 +1,20 @@
+{
+  "name": "Example Mining Services (Pvt) Ltd",
+  "years_experience": 8,
+  "annual_turnover_pkr_million": 250,
+  "registered_with": [
+    "FBR (NTN)",
+    "SECP",
+    "PEC"
+  ],
+  "certifications": [
+    "ISO 9001"
+  ],
+  "similar_projects_completed": 6,
+  "equipment_owned": [
+    "excavators",
+    "drilling rigs",
+    "dump trucks"
+  ],
+  "blacklisted": false
+}

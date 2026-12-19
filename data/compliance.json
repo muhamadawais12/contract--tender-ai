@@ -1,0 +1,64 @@
+{
+  "results": [
+    {
+      "requirement": "Bidder shall not have a conflict of interest",
+      "page": 8,
+      "status": "Needs Review",
+      "reason": "Profile does not state any conflict of interest status."
+    },
+    {
+      "requirement": "Joint venture/consortium must submit verifiable agreement copy",
+      "page": 8,
+      "status": "Needs Review",
+      "reason": "No information on joint venture agreement."
+    },
+    {
+      "requirement": "Lead Member must provide valid Power of Attorney",
+      "page": 8,
+      "status": "Needs Review",
+      "reason": "No Power of Attorney information provided."
+    },
+    {
+      "requirement": "Only one bid per bidder",
+      "page": 5,
+      "status": "Needs Review",
+      "reason": "No indication of multiple bids submitted."
+    },
+    {
+      "requirement": "Sub\u2011contracting cannot exceed 30% of contract value",
+      "page": 5,
+      "status": "Needs Review",
+      "reason": "Sub\u2011contracting plans are not disclosed."
+    },
+    {
+      "requirement": "Bidder may be ineligible if declared bankrupt or insolvent",
+      "page": 9,
+      "status": "Needs Review",
+      "reason": "Bankruptcy or insolvency status not mentioned."
+    },
+    {
+      "requirement": "Bidder may be ineligible if payments suspended by court",
+      "page": 9,
+      "status": "Needs Review",
+      "reason": "No information on court\u2011suspended payments."
+    },
+    {
+      "requirement": "Bidder may be ineligible if convicted of professional conduct offence",
+      "page": 9,
+      "status": "Needs Review",
+      "reason": "No record of professional conduct convictions."
+    },
+    {
+      "requirement": "Bidder may be ineligible if blacklisted",
+      "page": 9,
+      "status": "Met",
+      "reason": "Company is not blacklisted."
+    },
+    {
+      "requirement": "Provide evidence of eligibility and compliance",
+      "page": 9,
+      "status": "Met",
+      "reason": "Company provides registrations and certifications as evidence."
+    }
+  ]
+}
