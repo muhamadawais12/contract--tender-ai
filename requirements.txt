@@ -4,3 +4,5 @@ pdfplumber
 pandas
 openpyxl
 python-docx
+pytesseract
+json-repair
