@@ -1,0 +1,58 @@
+{
+  "tender_title": "Tender for Procurement/Supply, Installation, Testing & Commissioning of Wheel Excavator Machine for PMDC Salt Mines, Warcha (Khushab)",
+  "procuring_agency": "Pakistan Mineral Development Corporation Islamabad (PMDC)",
+  "deadline": "Monday, January 4, 2027 11:00 AM",
+  "bid_security": null,
+  "eligibility": [
+    {
+      "requirement": "Bidder shall not have a conflict of interest",
+      "page": 8,
+      "quote": "A Bidder shall not have a conflict of interest."
+    },
+    {
+      "requirement": "Joint venture/consortium must submit verifiable agreement copy",
+      "page": 8,
+      "quote": "Verifiable copy of the agreement that forms a joint venture, consortium or association shall be required to be submitted as part of the Bid."
+    },
+    {
+      "requirement": "Lead Member must provide valid Power of Attorney",
+      "page": 8,
+      "quote": "The appointment of Lead Member ... shall be confirmed by submission of a valid Power of Attorney to the Procuring Agency."
+    },
+    {
+      "requirement": "Only one bid per bidder",
+      "page": 5,
+      "quote": "A bidder shall submit only one Bid, in the same bidding process..."
+    },
+    {
+      "requirement": "Sub\u2011contracting cannot exceed 30% of contract value",
+      "page": 5,
+      "quote": "The Bidder shall not engage a subcontractor for any portion of the contract if the value of such subcontracting exceeds thirty percent (30%) of the total contract amount."
+    },
+    {
+      "requirement": "Bidder may be ineligible if declared bankrupt or insolvent",
+      "page": 9,
+      "quote": "he is declared bankrupt or, in the case of company or firm, insolvent;"
+    },
+    {
+      "requirement": "Bidder may be ineligible if payments suspended by court",
+      "page": 9,
+      "quote": "payments in favor of the Bidder is suspended in accordance with the judgment of a court of law..."
+    },
+    {
+      "requirement": "Bidder may be ineligible if convicted of professional conduct offence",
+      "page": 9,
+      "quote": "the Bidder is convicted, by a final judgment, of any offence involving professional conduct;"
+    },
+    {
+      "requirement": "Bidder may be ineligible if blacklisted",
+      "page": 9,
+      "quote": "the Bidder is blacklisted locally or by international organizations..."
+    },
+    {
+      "requirement": "Provide evidence of eligibility and compliance",
+      "page": 9,
+      "quote": "bidders shall provide to the Procuring Agency evidence of their eligibility, proof of compliance with the necessary legal requirements..."
+    }
+  ]
+}
