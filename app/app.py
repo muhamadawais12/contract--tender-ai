@@ -35,8 +35,7 @@ profile_prompt = 'You are reading a company profile document. Return ONLY valid 
 def company_from(b, name): return ask(profile_prompt + "\n\nTEXT:\n" + ctext(b, name), MODEL)
 
 def first(maps, key): return next((m.get(key) for m in maps if m.get(key)), None)
-def merge(maps, key): d = {}; [d.setdefault((str(x.get("requirement") or x.get("clause")) if isinstance(x, dict) else str(x)).lower()[:80], x) for m in maps for x in (m.get(key) or [])]; return list(d.values())
-
+def merge(maps, key): d = {}; _ = [d.setdefault((str(x.get("requirement") or x.get("clause")) if isinstance(x, dict) else str(x)).lower()[:80], x) for m in maps for x in (m.get(key) or [])]; return list(d.values())
 keywords = ["eligib", "qualification", "bid security", "earnest money", "bid bond", "performance guarantee", "deadline", "closing date", "bid data sheet", "experience", "turnover", "blacklist", "penalt", "liquidated", "evaluation criteria", "documents required", "mandatory", "disqualif", "scope of work", "deliverable", "specification", "terms of reference"]
 boq_words = ["bill of quantit", "boq", "schedule of requirements", "schedule of prices", "price schedule", "bill of material", "unit price", "item no", "quantity"]
 def score(p): return sum(p["text"].lower().count(k) for k in keywords)
