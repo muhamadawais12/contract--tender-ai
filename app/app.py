@@ -5,7 +5,7 @@ import streamlit as st
 from docx import Document
 from groq import Groq
 
-st.set_page_config(page_title="Tender AI", layout="wide")
+st.set_page_config(page_title="Tender AI", layout="wide", initial_sidebar_state="expanded")
 
 MODEL = "openai/gpt-oss-120b"
 PER_CALL = 4
@@ -33,17 +33,15 @@ def company_from(b, name): return ask(profile_prompt + "\n\nTEXT:\n" + ctext(b, 
 def first(maps, key): return next((m.get(key) for m in maps if m.get(key)), None)
 def merge(maps, key): d = {}; [d.setdefault((str(x.get("requirement") or x.get("clause")) if isinstance(x, dict) else str(x)).lower()[:80], x) for m in maps for x in (m.get(key) or [])]; return list(d.values())
 
-keywords = ["eligib", "qualification", "bid security", "earnest money", "bid bond", "performance guarantee", "deadline", "closing date", "bid data sheet", "experience", "turnover", "blacklist", "penalt", "liquidated", "evaluation criteria", "documents required", "mandatory", "disqualif"]
+keywords = ["eligib", "qualification", "bid security", "earnest money", "bid bond", "performance guarantee", "deadline", "closing date", "bid data sheet", "experience", "turnover", "blacklist", "penalt", "liquidated", "evaluation criteria", "documents required", "mandatory", "disqualif", "scope of work", "deliverable", "specification", "terms of reference"]
 boq_words = ["bill of quantit", "boq", "schedule of requirements", "schedule of prices", "price schedule", "bill of material", "unit price", "item no", "quantity"]
 def score(p): return sum(p["text"].lower().count(k) for k in keywords)
 
-map_prompt = 'You are reading part of a tender document. Return ONLY valid JSON with these keys: tender_title, tender_number, procuring_agency, tender_type (Goods, Works, Services, Consultancy or Other), scope_summary (2 sentences), deadline, bid_security, evaluation_criteria (short text), required_documents (list of short strings), eligibility (list of objects with keys category as Experience, Turnover, Registration, Certification, Equipment, Staff, Similar projects, Documents or Other, requirement, page, quote), penalties_and_risks (list of objects with keys clause, page, risk_level as Low, Medium or High, reason). Include only what appears in THIS text. Use null or an empty list if nothing is found. For every page field copy the tag shown before the text, for example p12. Keep each quote under 20 words. Do not invent anything.'
+map_prompt = 'You are reading part of a tender document. Return ONLY valid JSON with these keys: tender_title (the goods, works or services being procured, not the project or department name), tender_number, procuring_agency, tender_type (Goods, Works, Services, Consultancy or Other), scope_summary (2 sentences), delivery_period (delivery time or contract duration), deadline, bid_security, evaluation_criteria (short text), scope_of_work (list of short strings: main work items, deliverables or specifications), required_documents (list of short strings), eligibility (list of objects with keys category as Experience, Turnover, Registration, Certification, Equipment, Staff, Similar projects, Documents or Other, requirement, page, quote), penalties_and_risks (list of objects with keys clause, page, risk_level as Low, Medium or High, reason). Include only what appears in THIS text. Use null or an empty list if nothing is found. For every page field copy the tag shown before the text, for example p12. Keep each quote under 20 words. Do not invent anything.'
 task = 'You are a tender compliance officer. Compare each tender eligibility requirement with the company profile. Return ONLY valid JSON with one key, results, a list of objects with keys: requirement, page, status, reason. status must be exactly Met, Not Met or Needs Review. Use Needs Review when the profile does not give enough information. Keep each reason to one short sentence.'
 writer = 'You are a tender proposal writer. Write a technical proposal draft for this tender on behalf of the company. Return ONLY valid JSON with exactly these keys: understanding_of_scope, methodology, resources_and_team, work_plan_and_timeline, quality_health_safety_and_risk, compliance_statement. Each value must be 1-2 short paragraphs of plain text. Use only facts from the tender and the company profile. Do not invent numbers, dates, projects or certificates. If information is missing, write [TO BE COMPLETED].'
 
-def analyze(b, name, full, company):
-    cname = company.get("company_name") or "[Company name]"
-    cjson = json.dumps(company) if company else "No company profile was provided."
+def analyze(b, name, full):
     pages = read(b, OCR_ON)
     if sum(len(p["text"]) for p in pages) < 200: return {"error": name + ": no readable text found (the PDF may be scanned with poor quality)."}
     usable = [p for p in pages if len(p["text"].strip()) > 80]
@@ -55,19 +53,33 @@ def analyze(b, name, full, company):
     raw = [(bar.progress((i + 1) / len(batches)), ask(map_prompt + "\n\nTEXT:\n" + "\n".join("[p" + str(p["page"]) + "]\n" + p["text"][:3000] for p in bt), MODEL))[1] for i, bt in enumerate(batches)]
     bar.empty()
     maps = [m if isinstance(m, dict) else {} for m in raw]
-    data = {k: first(maps, k) for k in ["tender_title", "tender_number", "procuring_agency", "tender_type", "scope_summary", "deadline", "bid_security"]}
+    data = {k: first(maps, k) for k in ["tender_title", "tender_number", "procuring_agency", "tender_type", "scope_summary", "delivery_period", "deadline", "bid_security"]}
     data["evaluation_criteria"] = " ".join(dict.fromkeys(str(m["evaluation_criteria"]) for m in maps if m.get("evaluation_criteria")))[:1500]
     data["required_documents"] = merge(maps, "required_documents")
+    scope = merge(maps, "scope_of_work")[:60]
     eligibility = [x for x in merge(maps, "eligibility") if isinstance(x, dict)][:80]
     risks = [x for x in merge(maps, "penalties_and_risks") if isinstance(x, dict)]
-    groups = [eligibility[i:i + 15] for i in range(0, len(eligibility), 15)]
-    results = [r for g in groups for r in (ask(task + "\n\nCOMPANY PROFILE:\n" + cjson + "\n\nELIGIBILITY REQUIREMENTS:\n" + json.dumps(g), MODEL).get("results") or []) if isinstance(r, dict)] if company else [{"requirement": x.get("requirement"), "page": x.get("page"), "status": "Needs Review", "reason": "No company profile uploaded."} for x in eligibility]
     df_req = pd.DataFrame(eligibility, columns=["category", "requirement", "page", "quote"])
-    df_c = pd.DataFrame(results, columns=["requirement", "page", "status", "reason"])
     df_r = pd.DataFrame(risks, columns=["clause", "page", "risk_level", "reason"])
     df_b = boq(b, tuple([p["page"] for p in pages if any(k in p["text"].lower() for k in boq_words)][:15])).fillna("").astype(str)
     df_b.columns = [str(c) for c in df_b.columns]
-    sections = ask(writer + "\n\nTENDER:\n" + json.dumps(data)[:8000] + "\n\nCOMPANY:\n" + cname + "\n" + cjson + "\n\nCOMPLIANCE RESULTS:\n" + json.dumps(results)[:4000], MODEL, 0.3)
+    xbuf = io.BytesIO()
+    df_b.to_excel(xbuf, index=False)
+    return {"name": name, "kb": len(b) // 1024, "n_pages": len(pages), "used": [p["page"] for p in use], "calls": len(batches), "snippet": " ".join((usable[0]["text"] if usable else "").split())[:120], "data": data, "scope": scope, "eligibility": eligibility, "df_req": df_req, "df_r": df_r, "df_b": df_b, "excel": xbuf.getvalue()}
+
+def run(k, mode, opts):
+    try: st.session_state["store"][k + mode] = analyze(opts[k].getvalue(), opts[k].name, mode == "full")
+    except Exception as e: st.session_state["store"][k + mode] = {"error": opts[k].name + ": " + str(e)[:300] + " | Wait a minute and tap an analysis button to retry."}
+
+def prepare(res, company):
+    data = res["data"]
+    cname = company.get("company_name") or "[Company name]"
+    cjson = json.dumps(company) if company else "No company profile was provided."
+    eligibility = res["eligibility"]
+    groups = [eligibility[i:i + 15] for i in range(0, len(eligibility), 15)]
+    results = [r for g in groups for r in (ask(task + "\n\nCOMPANY PROFILE:\n" + cjson + "\n\nELIGIBILITY REQUIREMENTS:\n" + json.dumps(g), MODEL).get("results") or []) if isinstance(r, dict)] if company else [{"requirement": x.get("requirement"), "page": x.get("page"), "status": "Needs Review", "reason": "No company profile uploaded."} for x in eligibility]
+    df_c = pd.DataFrame(results, columns=["requirement", "page", "status", "reason"])
+    sections = ask(writer + "\n\nTENDER:\n" + json.dumps(data)[:8000] + "\n\nSCOPE OF WORK:\n" + json.dumps(res["scope"])[:3000] + "\n\nCOMPANY:\n" + cname + "\n" + cjson + "\n\nCOMPLIANCE RESULTS:\n" + json.dumps(results)[:4000], MODEL, 0.3)
     doc = Document()
     doc.add_heading("Technical Proposal", 0)
     doc.add_paragraph("Tender: " + str(data.get("tender_title")))
@@ -77,78 +89,88 @@ def analyze(b, name, full, company):
     for r in results: doc.add_paragraph(str(r.get("status")) + ": " + str(r.get("requirement")) + " (" + str(r.get("page")) + ")", style="List Bullet")
     dbuf = io.BytesIO()
     doc.save(dbuf)
-    xbuf = io.BytesIO()
-    df_b.to_excel(xbuf, index=False)
-    return {"name": name, "cname": cname, "has_company": bool(company), "kb": len(b) // 1024, "n_pages": len(pages), "used": [p["page"] for p in use], "calls": len(batches), "snippet": " ".join((usable[0]["text"] if usable else "").split())[:120], "data": data, "df_req": df_req, "df_c": df_c, "df_r": df_r, "df_b": df_b, "sections": sections, "word": dbuf.getvalue(), "excel": xbuf.getvalue()}
+    return {"cname": cname, "has_company": bool(company), "df_c": df_c, "sections": sections, "word": dbuf.getvalue()}
 
-def run(k, tag, mode):
-    try: st.session_state["store"][k + tag] = analyze(opts[k].getvalue(), opts[k].name, mode == "full", company)
-    except Exception as e: st.session_state["store"][k + tag] = {"error": opts[k].name + ": " + str(e)[:300] + " | Wait a minute and tap an analysis button to retry."}
+def page1():
+    st.header("1. Evaluate tender and scope of work")
+    st.caption("Upload tenders and get the summary, scope of work, bidder requirements, documents, risks and BOQ. No company profile needed. Each PDF is analysed separately.")
+    files = st.file_uploader("Upload one or more tender documents (PDF)", type="pdf", accept_multiple_files=True, key="tender_files")
+    if not files: st.info("Upload a tender PDF to begin."); return
+    opts = {f.name + " [" + hashlib.md5(f.getvalue()).hexdigest()[:6] + "]": f for f in files}
+    store = st.session_state.setdefault("store", {})
+    c1, c2, c3 = st.columns(3)
+    if c1.button("Quick analysis (faster)"): st.session_state["mode"] = "quick"; st.session_state["store"] = {k: v for k, v in store.items() if "error" not in v}
+    if c2.button("Full analysis (most accurate, slower)"): st.session_state["mode"] = "full"; st.session_state["store"] = {k: v for k, v in store.items() if "error" not in v}
+    if c3.button("Clear results"): st.session_state["mode"] = None; st.session_state["store"] = {}; st.session_state["props"] = {}
+    mode = st.session_state.get("mode")
+    if not mode: st.info("Tap Quick analysis or Full analysis to start. Each PDF is analysed automatically, one by one."); return
+    store = st.session_state["store"]
+    st.info("Mode: " + ("Full document" if mode == "full" else "Quick (most relevant pages)"))
+    [run(k, mode, opts) for k in opts if k + mode not in store]
+    choice = st.selectbox("Tender to view", list(opts))
+    rows = [{"File": k, "Title": str(v["data"].get("tender_title")), "Type": str(v["data"].get("tender_type")), "Deadline": str(v["data"].get("deadline")), "Bid security": str(v["data"].get("bid_security")), "Requirements found": len(v["eligibility"])} for k in opts for v in [store.get(k + mode, {})] if "data" in v]
+    if len(rows) > 1: st.expander("Compare all analysed tenders", expanded=True).dataframe(pd.DataFrame(rows), use_container_width=True)
+    r = store.get(choice + mode, {})
+    if "error" in r: st.error(r["error"]); return
+    if "data" not in r: st.info("No result for this file yet."); return
+    data = r["data"]
+    st.success("Showing results for: " + r["name"] + ". Always check the results against the original document. Next step: open 'Prepare proposal' in the sidebar.")
+    tab1, tab2, tab3, tab4 = st.tabs(["Summary & Scope", "Bidder Requirements", "Documents & Risks", "Price Schedule / BOQ"])
+    tab1.caption("Source file: " + r["name"] + " | " + str(r["kb"]) + " KB | " + str(r["n_pages"]) + " pages | starts with: " + r["snippet"])
+    tab1.subheader(str(data.get("tender_title")))
+    tab1.write("Tender no: " + str(data.get("tender_number")) + " | Type: " + str(data.get("tender_type")))
+    tab1.write("Agency: " + str(data.get("procuring_agency")))
+    tab1.write("Deadline: " + str(data.get("deadline")))
+    tab1.write("Bid security: " + str(data.get("bid_security")))
+    tab1.write("Delivery or contract period: " + str(data.get("delivery_period")))
+    tab1.write("Summary: " + str(data.get("scope_summary")))
+    tab1.subheader("Scope of work")
+    for d in r["scope"]: tab1.write("- " + str(d))
+    tab1.caption("Pages analysed: " + str(len(r["used"])) + " of " + str(r["n_pages"]) + " | AI calls: " + str(r["calls"]))
+    tab2.subheader("What the tender requires from the bidder")
+    tab2.dataframe(r["df_req"], use_container_width=True)
+    tab3.subheader("Required documents")
+    for d in data["required_documents"]: tab3.write("- " + str(d))
+    tab3.subheader("Evaluation criteria")
+    tab3.write(str(data.get("evaluation_criteria")))
+    tab3.subheader("Penalties and risky clauses")
+    tab3.dataframe(r["df_r"], use_container_width=True)
+    tab4.info("No price or BOQ tables found in this document.") if r["df_b"].empty else tab4.dataframe(r["df_b"], use_container_width=True)
+    tab4.download_button("Download table (Excel)", r["excel"], "boq.xlsx")
+
+def page2():
+    st.header("2. Prepare proposal")
+    st.caption("Pick a tender you already analysed, add your company profile, and get a compliance check and a draft proposal.")
+    store = st.session_state.get("store", {})
+    ready = {v["name"] + " (" + ("full" if k.endswith("full") else "quick") + " analysis)": k for k, v in store.items() if "data" in v}
+    if not ready: st.info("First analyse a tender in feature 1 (Evaluate tender and scope of work)."); return
+    label = st.selectbox("Tender to respond to", list(ready))
+    key = ready[label]
+    res = store[key]
+    st.write("Tender: " + str(res["data"].get("tender_title")) + " | Deadline: " + str(res["data"].get("deadline")) + " | Requirements found: " + str(len(res["eligibility"])))
+    pf = st.file_uploader("Upload your company profile (optional: PDF, DOCX or TXT)", type=["pdf", "docx", "txt"], key="company_file")
+    st.caption("Without a profile, every requirement shows Needs Review and the proposal uses [TO BE COMPLETED] for missing facts.")
+    props = st.session_state.setdefault("props", {})
+    if st.button("Check compliance and prepare proposal"):
+        try: props[key] = prepare(res, company_from(pf.getvalue(), pf.name) if pf else {})
+        except Exception as e: props[key] = {"error": str(e)[:300] + " | Wait a minute and tap the button again."}
+    r = props.get(key)
+    if not r: return
+    if "error" in r: st.error(r["error"]); return
+    df_c = r["df_c"]
+    st.success("Prepared for: " + str(r["cname"]) + ". Always review the draft before submitting.")
+    tab1, tab2 = st.tabs(["Compliance Check", "Draft Proposal"])
+    tab1.info("Upload your company profile and tap the button again to get Met / Not Met results.") if not r["has_company"] else None
+    tab1.write("Met: " + str(int((df_c["status"] == "Met").sum())) + " | Not Met: " + str(int((df_c["status"] == "Not Met").sum())) + " | Needs Review: " + str(int((df_c["status"] == "Needs Review").sum())))
+    tab1.dataframe(df_c, use_container_width=True)
+    for k, v in r["sections"].items(): tab2.subheader(k.replace("_", " ").title()); tab2.write(v)
+    tab2.download_button("Download proposal (Word)", r["word"], "proposal.docx")
 
 st.title("Tender & Technical Proposal Builder")
-st.caption("Works for goods, works, services and consultancy tenders in any sector. Each PDF is analysed separately. Each user needs their own free Groq API key from console.groq.com. Your key is used only in your session and is not stored.")
-api_key = st.text_input("Groq API key", type="password")
-if not api_key: st.stop()
+st.sidebar.title("Settings")
+api_key = st.sidebar.text_input("Groq API key", type="password")
+st.sidebar.caption("Get a free key at console.groq.com. It is used only in your session and is not stored.")
+page = st.sidebar.radio("Feature", ["1. Evaluate tender and scope of work", "2. Prepare proposal"])
+if not api_key: st.info("Open the sidebar (arrow at the top left) and enter your Groq API key to start."); st.stop()
 client = Groq(api_key=api_key, max_retries=8)
-
-files = st.file_uploader("1. Upload one or more tender documents (PDF)", type="pdf", accept_multiple_files=True)
-if not files: st.stop()
-pf = st.file_uploader("2. Upload your company profile (optional: PDF, DOCX or TXT). Without it, compliance shows Needs Review.", type=["pdf", "docx", "txt"])
-try: company = company_from(pf.getvalue(), pf.name) if pf else {}
-except Exception as e: company = {}; st.warning("Could not read the company profile: " + str(e)[:200])
-sig = hashlib.md5(json.dumps(company, sort_keys=True).encode()).hexdigest()[:6]
-opts = {f.name + " [" + hashlib.md5(f.getvalue()).hexdigest()[:6] + "]": f for f in files}
-store = st.session_state.setdefault("store", {})
-
-c1, c2, c3 = st.columns(3)
-if c1.button("Quick analysis (faster)"): st.session_state["mode"] = "quick"; st.session_state["store"] = {k: v for k, v in store.items() if "error" not in v}
-if c2.button("Full analysis (most accurate, slower)"): st.session_state["mode"] = "full"; st.session_state["store"] = {k: v for k, v in store.items() if "error" not in v}
-if c3.button("Clear results"): st.session_state["mode"] = None; st.session_state["store"] = {}
-mode = st.session_state.get("mode")
-if not mode: st.info("Tap Quick analysis or Full analysis to start. Each PDF is analysed automatically, one by one."); st.stop()
-tag = mode + sig
-store = st.session_state["store"]
-st.info("Mode: " + ("Full document" if mode == "full" else "Quick (most relevant pages)") + ". Company profile: " + (str(company.get("company_name") or "uploaded") if company else "not uploaded"))
-[run(k, tag, mode) for k in opts if k + tag not in store]
-
-choice = st.selectbox("Tender to view", list(opts))
-rows = [{"File": k, "Title": str(v["data"].get("tender_title")), "Type": str(v["data"].get("tender_type")), "Deadline": str(v["data"].get("deadline")), "Bid security": str(v["data"].get("bid_security")), "Met": int((v["df_c"]["status"] == "Met").sum()), "Not Met": int((v["df_c"]["status"] == "Not Met").sum()), "Needs Review": int((v["df_c"]["status"] == "Needs Review").sum())} for k in opts for v in [store.get(k + tag, {})] if "data" in v]
-if len(rows) > 1: st.expander("Compare all analysed tenders", expanded=True).dataframe(pd.DataFrame(rows), use_container_width=True)
-
-r = store.get(choice + tag, {})
-if "error" in r: st.error(r["error"]); st.stop()
-if "data" not in r: st.info("No result for this file yet."); st.stop()
-data, df_req, df_c, df_r, df_b, sections = r["data"], r["df_req"], r["df_c"], r["df_r"], r["df_b"], r["sections"]
-
-st.success("Showing results for: " + r["name"] + ". Always check the results against the original document.")
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["Summary", "Eligibility", "Documents & Risks", "Price Schedule / BOQ", "Draft Proposal"])
-
-tab1.caption("Source file: " + r["name"] + " | " + str(r["kb"]) + " KB | " + str(r["n_pages"]) + " pages | starts with: " + r["snippet"])
-tab1.subheader(str(data.get("tender_title")))
-tab1.write("Tender no: " + str(data.get("tender_number")) + " | Type: " + str(data.get("tender_type")))
-tab1.write("Agency: " + str(data.get("procuring_agency")))
-tab1.write("Scope: " + str(data.get("scope_summary")))
-tab1.write("Deadline: " + str(data.get("deadline")))
-tab1.write("Bid security: " + str(data.get("bid_security")))
-tab1.write("Pages analysed: " + str(len(r["used"])) + " of " + str(r["n_pages"]) + " | AI calls: " + str(r["calls"]))
-tab1.write("Bidder: " + str(r["cname"]))
-tab1.info("No eligibility results.") if df_c.empty else tab1.write("Met: " + str(int((df_c["status"] == "Met").sum())) + " | Not Met: " + str(int((df_c["status"] == "Not Met").sum())) + " | Needs Review: " + str(int((df_c["status"] == "Needs Review").sum())))
-
-tab2.subheader("Required from the bidder (extracted from the tender)")
-tab2.dataframe(df_req, use_container_width=True)
-tab2.subheader("Check against your company profile")
-tab2.info("Upload your company profile above to get Met / Not Met results.") if not r["has_company"] else None
-tab2.dataframe(df_c, use_container_width=True)
-
-tab3.subheader("Required documents")
-for d in data["required_documents"]: tab3.write("- " + str(d))
-tab3.subheader("Evaluation criteria")
-tab3.write(str(data.get("evaluation_criteria")))
-tab3.subheader("Penalties and risky clauses")
-tab3.dataframe(df_r, use_container_width=True)
-
-tab4.info("No price or BOQ tables found in this document.") if df_b.empty else tab4.dataframe(df_b, use_container_width=True)
-tab4.download_button("Download table (Excel)", r["excel"], "boq.xlsx")
-
-for k, v in sections.items(): tab5.subheader(k.replace("_", " ").title()); tab5.write(v)
-tab5.download_button("Download proposal (Word)", r["word"], "proposal.docx")
+page1() if page.startswith("1") else page2()
