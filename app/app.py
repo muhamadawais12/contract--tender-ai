@@ -12,6 +12,10 @@ PER_CALL = 4
 N_FAST = 10
 OCR_ON = True
 
+def clean(x): return "; ".join(str(k).replace("_", " ").title() + ": " + clean(v) for k, v in x.items() if v) if isinstance(x, dict) else "; ".join(clean(i) for i in x if i) if isinstance(x, (list, tuple)) else ("" if x is None else str(x))
+def nf(x): return clean(x) or "Not found in the document"
+def tidy(df): return df.copy() if df.empty else df.apply(lambda c: c.map(clean))
+
 def ptext(p, ocr): t = p.extract_text() or ""; return t if len(t.strip()) > 30 or not ocr or p.page_number > 60 else pytesseract.image_to_string(p.to_image(resolution=150).original)
 
 @st.cache_data(show_spinner="Reading PDF (scanned pages are slower)...")
@@ -53,14 +57,14 @@ def analyze(b, name, full):
     raw = [(bar.progress((i + 1) / len(batches)), ask(map_prompt + "\n\nTEXT:\n" + "\n".join("[p" + str(p["page"]) + "]\n" + p["text"][:3000] for p in bt), MODEL))[1] for i, bt in enumerate(batches)]
     bar.empty()
     maps = [m if isinstance(m, dict) else {} for m in raw]
-    data = {k: first(maps, k) for k in ["tender_title", "tender_number", "procuring_agency", "tender_type", "scope_summary", "delivery_period", "deadline", "bid_security"]}
-    data["evaluation_criteria"] = " ".join(dict.fromkeys(str(m["evaluation_criteria"]) for m in maps if m.get("evaluation_criteria")))[:1500]
-    data["required_documents"] = merge(maps, "required_documents")
-    scope = merge(maps, "scope_of_work")[:60]
+    data = {k: clean(first(maps, k)) for k in ["tender_title", "tender_number", "procuring_agency", "tender_type", "scope_summary", "delivery_period", "deadline", "bid_security"]}
+    data["evaluation_criteria"] = " ".join(dict.fromkeys(clean(m["evaluation_criteria"]) for m in maps if m.get("evaluation_criteria")))[:1500]
+    data["required_documents"] = [clean(x) for x in merge(maps, "required_documents")]
+    scope = [clean(x) for x in merge(maps, "scope_of_work")][:60]
     eligibility = [x for x in merge(maps, "eligibility") if isinstance(x, dict)][:80]
     risks = [x for x in merge(maps, "penalties_and_risks") if isinstance(x, dict)]
-    df_req = pd.DataFrame(eligibility, columns=["category", "requirement", "page", "quote"])
-    df_r = pd.DataFrame(risks, columns=["clause", "page", "risk_level", "reason"])
+    df_req = tidy(pd.DataFrame(eligibility, columns=["category", "requirement", "page", "quote"]))
+    df_r = tidy(pd.DataFrame(risks, columns=["clause", "page", "risk_level", "reason"]))
     df_b = boq(b, tuple([p["page"] for p in pages if any(k in p["text"].lower() for k in boq_words)][:15])).fillna("").astype(str)
     df_b.columns = [str(c) for c in df_b.columns]
     xbuf = io.BytesIO()
@@ -69,24 +73,24 @@ def analyze(b, name, full):
 
 def run(k, mode, opts):
     try: st.session_state["store"][k + mode] = analyze(opts[k].getvalue(), opts[k].name, mode == "full")
-    except Exception as e: st.session_state["store"][k + mode] = {"error": opts[k].name + ": " + str(e)[:300] + " | Wait a minute and tap an analysis button to retry."}
+    except Exception as e: st.session_state["store"][k + mode] = {"error": "Could not finish " + opts[k].name + ". Wait a minute and tap an analysis button to try again. (" + str(e)[:150] + ")"}
 
 def prepare(res, company):
     data = res["data"]
-    cname = company.get("company_name") or "[Company name]"
+    cname = clean(company.get("company_name")) or "[Company name]"
     cjson = json.dumps(company) if company else "No company profile was provided."
     eligibility = res["eligibility"]
     groups = [eligibility[i:i + 15] for i in range(0, len(eligibility), 15)]
     results = [r for g in groups for r in (ask(task + "\n\nCOMPANY PROFILE:\n" + cjson + "\n\nELIGIBILITY REQUIREMENTS:\n" + json.dumps(g), MODEL).get("results") or []) if isinstance(r, dict)] if company else [{"requirement": x.get("requirement"), "page": x.get("page"), "status": "Needs Review", "reason": "No company profile uploaded."} for x in eligibility]
-    df_c = pd.DataFrame(results, columns=["requirement", "page", "status", "reason"])
-    sections = ask(writer + "\n\nTENDER:\n" + json.dumps(data)[:8000] + "\n\nSCOPE OF WORK:\n" + json.dumps(res["scope"])[:3000] + "\n\nCOMPANY:\n" + cname + "\n" + cjson + "\n\nCOMPLIANCE RESULTS:\n" + json.dumps(results)[:4000], MODEL, 0.3)
+    df_c = tidy(pd.DataFrame(results, columns=["requirement", "page", "status", "reason"]))
+    sections = {k: clean(v) for k, v in ask(writer + "\n\nTENDER:\n" + json.dumps(data)[:8000] + "\n\nSCOPE OF WORK:\n" + json.dumps(res["scope"])[:3000] + "\n\nCOMPANY:\n" + cname + "\n" + cjson + "\n\nCOMPLIANCE RESULTS:\n" + json.dumps(results)[:4000], MODEL, 0.3).items()}
     doc = Document()
     doc.add_heading("Technical Proposal", 0)
-    doc.add_paragraph("Tender: " + str(data.get("tender_title")))
+    doc.add_paragraph("Tender: " + nf(data.get("tender_title")))
     doc.add_paragraph("Submitted by: " + cname)
-    for k, v in sections.items(): doc.add_heading(k.replace("_", " ").title(), 1); doc.add_paragraph(str(v))
+    for k, v in sections.items(): doc.add_heading(k.replace("_", " ").title(), 1); doc.add_paragraph(v)
     doc.add_heading("Eligibility Compliance Summary", 1)
-    for r in results: doc.add_paragraph(str(r.get("status")) + ": " + str(r.get("requirement")) + " (" + str(r.get("page")) + ")", style="List Bullet")
+    for _, r in df_c.iterrows(): doc.add_paragraph(clean(r["status"]) + ": " + clean(r["requirement"]) + " (" + clean(r["page"]) + ")", style="List Bullet")
     dbuf = io.BytesIO()
     doc.save(dbuf)
     return {"cname": cname, "has_company": bool(company), "df_c": df_c, "sections": sections, "word": dbuf.getvalue()}
@@ -106,9 +110,9 @@ def page1():
     if not mode: st.info("Tap Quick analysis or Full analysis to start. Each PDF is analysed automatically, one by one."); return
     store = st.session_state["store"]
     st.info("Mode: " + ("Full document" if mode == "full" else "Quick (most relevant pages)"))
-    [run(k, mode, opts) for k in opts if k + mode not in store]
+    _ = [run(k, mode, opts) for k in opts if k + mode not in store]
     choice = st.selectbox("Tender to view", list(opts))
-    rows = [{"File": k, "Title": str(v["data"].get("tender_title")), "Type": str(v["data"].get("tender_type")), "Deadline": str(v["data"].get("deadline")), "Bid security": str(v["data"].get("bid_security")), "Requirements found": len(v["eligibility"])} for k in opts for v in [store.get(k + mode, {})] if "data" in v]
+    rows = [{"File": k, "Title": nf(v["data"].get("tender_title")), "Type": nf(v["data"].get("tender_type")), "Deadline": nf(v["data"].get("deadline")), "Bid security": nf(v["data"].get("bid_security")), "Requirements found": len(v["eligibility"])} for k in opts for v in [store.get(k + mode, {})] if "data" in v]
     if len(rows) > 1: st.expander("Compare all analysed tenders", expanded=True).dataframe(pd.DataFrame(rows), use_container_width=True)
     r = store.get(choice + mode, {})
     if "error" in r: st.error(r["error"]); return
@@ -117,25 +121,28 @@ def page1():
     st.success("Showing results for: " + r["name"] + ". Always check the results against the original document. Next step: open 'Prepare proposal' in the sidebar.")
     tab1, tab2, tab3, tab4 = st.tabs(["Summary & Scope", "Bidder Requirements", "Documents & Risks", "Price Schedule / BOQ"])
     tab1.caption("Source file: " + r["name"] + " | " + str(r["kb"]) + " KB | " + str(r["n_pages"]) + " pages | starts with: " + r["snippet"])
-    tab1.subheader(str(data.get("tender_title")))
-    tab1.write("Tender no: " + str(data.get("tender_number")) + " | Type: " + str(data.get("tender_type")))
-    tab1.write("Agency: " + str(data.get("procuring_agency")))
-    tab1.write("Deadline: " + str(data.get("deadline")))
-    tab1.write("Bid security: " + str(data.get("bid_security")))
-    tab1.write("Delivery or contract period: " + str(data.get("delivery_period")))
-    tab1.write("Summary: " + str(data.get("scope_summary")))
+    tab1.subheader(nf(data.get("tender_title")))
+    tab1.write("Tender no: " + nf(data.get("tender_number")) + " | Type: " + nf(data.get("tender_type")))
+    tab1.write("Agency: " + nf(data.get("procuring_agency")))
+    tab1.write("Deadline: " + nf(data.get("deadline")))
+    tab1.write("Bid security: " + nf(data.get("bid_security")))
+    tab1.write("Delivery or contract period: " + nf(data.get("delivery_period")))
+    tab1.write("Summary: " + nf(data.get("scope_summary")))
     tab1.subheader("Scope of work")
-    for d in r["scope"]: tab1.write("- " + str(d))
+    if not r["scope"]: tab1.write("Not found in the document")
+    for d in r["scope"]: tab1.write("- " + d)
     tab1.caption("Pages analysed: " + str(len(r["used"])) + " of " + str(r["n_pages"]) + " | AI calls: " + str(r["calls"]))
     tab2.subheader("What the tender requires from the bidder")
     tab2.dataframe(r["df_req"], use_container_width=True)
     tab3.subheader("Required documents")
-    for d in data["required_documents"]: tab3.write("- " + str(d))
+    if not data["required_documents"]: tab3.write("Not found in the document")
+    for d in data["required_documents"]: tab3.write("- " + d)
     tab3.subheader("Evaluation criteria")
-    tab3.write(str(data.get("evaluation_criteria")))
+    tab3.write(nf(data.get("evaluation_criteria")))
     tab3.subheader("Penalties and risky clauses")
     tab3.dataframe(r["df_r"], use_container_width=True)
-    tab4.info("No price or BOQ tables found in this document.") if r["df_b"].empty else tab4.dataframe(r["df_b"], use_container_width=True)
+    if r["df_b"].empty: tab4.info("No price or BOQ tables found in this document.")
+    else: tab4.dataframe(r["df_b"], use_container_width=True)
     tab4.download_button("Download table (Excel)", r["excel"], "boq.xlsx")
 
 def page2():
@@ -147,20 +154,20 @@ def page2():
     label = st.selectbox("Tender to respond to", list(ready))
     key = ready[label]
     res = store[key]
-    st.write("Tender: " + str(res["data"].get("tender_title")) + " | Deadline: " + str(res["data"].get("deadline")) + " | Requirements found: " + str(len(res["eligibility"])))
+    st.write("Tender: " + nf(res["data"].get("tender_title")) + " | Deadline: " + nf(res["data"].get("deadline")) + " | Requirements found: " + str(len(res["eligibility"])))
     pf = st.file_uploader("Upload your company profile (optional: PDF, DOCX or TXT)", type=["pdf", "docx", "txt"], key="company_file")
     st.caption("Without a profile, every requirement shows Needs Review and the proposal uses [TO BE COMPLETED] for missing facts.")
     props = st.session_state.setdefault("props", {})
     if st.button("Check compliance and prepare proposal"):
         try: props[key] = prepare(res, company_from(pf.getvalue(), pf.name) if pf else {})
-        except Exception as e: props[key] = {"error": str(e)[:300] + " | Wait a minute and tap the button again."}
+        except Exception as e: props[key] = {"error": "Could not finish. Wait a minute and tap the button again. (" + str(e)[:150] + ")"}
     r = props.get(key)
     if not r: return
     if "error" in r: st.error(r["error"]); return
     df_c = r["df_c"]
-    st.success("Prepared for: " + str(r["cname"]) + ". Always review the draft before submitting.")
+    st.success("Prepared for: " + r["cname"] + ". Always review the draft before submitting.")
     tab1, tab2 = st.tabs(["Compliance Check", "Draft Proposal"])
-    tab1.info("Upload your company profile and tap the button again to get Met / Not Met results.") if not r["has_company"] else None
+    if not r["has_company"]: tab1.info("Upload your company profile and tap the button again to get Met / Not Met results.")
     tab1.write("Met: " + str(int((df_c["status"] == "Met").sum())) + " | Not Met: " + str(int((df_c["status"] == "Not Met").sum())) + " | Needs Review: " + str(int((df_c["status"] == "Needs Review").sum())))
     tab1.dataframe(df_c, use_container_width=True)
     for k, v in r["sections"].items(): tab2.subheader(k.replace("_", " ").title()); tab2.write(v)
@@ -173,4 +180,5 @@ st.sidebar.caption("Get a free key at console.groq.com. It is used only in your 
 page = st.sidebar.radio("Feature", ["1. Evaluate tender and scope of work", "2. Prepare proposal"])
 if not api_key: st.info("Open the sidebar (arrow at the top left) and enter your Groq API key to start."); st.stop()
 client = Groq(api_key=api_key, max_retries=8)
-page1() if page.startswith("1") else page2()
+if page.startswith("1"): page1()
+else: page2()
